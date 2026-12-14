@@ -1,21 +1,25 @@
 {
-  "type": "module",
   "name": "dagcbor-decoder-extension",
   "version": "0.2.0",
-  "description": "Browser extension decoding dag json",
+  "description": "View CBOR and DAG-CBOR documents as JSON in Firefox.",
+  "license": "MIT",
+  "type": "module",
   "main": "index.js",
   "scripts": {
-    "build": "esbuild index.js --bundle --outfile=background.js",
-    "bundle": "web-ext build --overwrite-dest --filename cbor_viewer.zip",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "esbuild index.js --bundle --target=firefox115 --outfile=background.js",
+    "bundle": "mkdir -p web-ext-artifacts && zip -FS web-ext-artifacts/cbor_viewer.zip manifest.json background.js popup.html user_settings.js pen.svg LICENSE",
+    "test": "node index.test.js",
+    "lint": "oxlint --deny-warnings && oxfmt --check",
+    "fmt": "oxfmt --write"
   },
-  "author": "",
-  "license": "MIT",
   "dependencies": {
-    "@ipld/dag-cbor": "^8.0.0",
-    "@ipld/dag-json": "^9.0.1",
-    "cborg": "^1.9.5",
-    "esbuild": "^0.15.13",
-    "web-ext": "^7.3.1"
+    "@ipld/dag-cbor": "^11.0.0",
+    "@ipld/dag-json": "^12.0.0",
+    "cborg": "^7.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0"
   }
 }

@@ -1,21 +1,22 @@
-# CBOR to JSON decoder extension
+# CBOR Viewer for Firefox
 
-This is an addon for Firefox. It decodes [CBOR](https://cbor.io/) to JSON, making it render using the browser JSON engine.
-Decoding options are the ones of [DAG-CBOR](https://ipld.io/docs/codecs/known/dag-cbor/) and encoding are [DAG-JSON](https://ipld.io/docs/codecs/known/dag-json/). This is slightly more restrictive than the CBOR spec, but allows for a smooth JSON view.
+Open a [CBOR](https://cbor.io/) or [DAG-CBOR](https://ipld.io/docs/codecs/known/dag-cbor/) URL in Firefox to view the response as JSON.
 
-## Install
+The extension converts top-level HTTP and HTTPS documents with status 200 and media type `application/cbor` or `application/vnd.ipld.dag-cbor`. Fetches, embedded resources, and responses marked as attachments keep their original bytes.
 
-1. Download the latest [cbor_viewer](https://github.com/thibmeu/cbor-viewer/releases).
-2. [`about:addons`](about:addons) and load the downloaded extension.
+The toolbar popup lets you choose the decoder and encoder. Auto tries the decoder matching the media type first, then the other decoder. It prefers [DAG-JSON](https://ipld.io/docs/codecs/known/dag-json/) for output and falls back to plain JSON. Unsupported or malformed documents display a JSON error. Conversion buffers the whole document in memory.
 
 ## Development
 
-Tested with NodeJS v18
+Use Node.js 24 and npm. Packaging also requires the `zip` command.
 
-```bash
-npm install # install modules
-npm run build # generate background.js
-npm run bundle # bundle the packed extension
+```sh
+npm ci
+npm test
+npm run lint  # Oxlint and Oxfmt checks
+npm run fmt   # apply formatting
+npm run build
+npm run bundle
 ```
 
-You can then load the unpacked extension from [`about:debugging#/runtime/this-firefox`](about:debugging#/runtime/this-firefox).
+Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `manifest.json` after building. You can also load `web-ext-artifacts/cbor_viewer.zip` or a ZIP from [Releases](https://github.com/thibmeu/cbor-viewer/releases) this way.

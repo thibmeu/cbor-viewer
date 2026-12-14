@@ -1,131 +1,90 @@
-import { decode as cborDecode } from 'cborg'
-import { encode as jsonEncode } from 'cborg/json'
-import { decode as dagcborDecode } from '@ipld/dag-cbor'
-import { encode as dagjsonEncode } from '@ipld/dag-json'
+import { decode as decodeCbor } from 'cborg'
+import { decode as decodeDagCbor } from '@ipld/dag-cbor'
+import { encode as encodeDagJson } from '@ipld/dag-json'
 
-const target = '<all_urls>'
+const CBOR = 'application/cbor'
+const DAG_CBOR = 'application/vnd.ipld.dag-cbor'
+const encoder = new TextEncoder()
 
-const cborURLs = {}
+function decode(bytes, type, method) {
+  if (method === 'cbor') return decodeCbor(bytes)
+  if (method === 'dag-cbor') return decodeDagCbor(bytes)
 
-const listener = (details) => {
-  const filter = browser.webRequest.filterResponseData(details.requestId)
-
-  const data = []
-  filter.ondata = (event) => {
-    if (!cborURLs[details.url]) {
-      filter.write(event.data)
-      filter.disconnect()
-      return
-    }
-    data.push(new Uint8Array(event.data))
-  }
-
-  filter.onstop = () => {
-    const { decode, encode } = cborURLs[details.url]
-    if (!decode) {
-      filter.disconnect()
-      return
-    }
-    const flatten = new Uint8Array(data.flatMap(x => [...x.values()]))
-    const jData = encode(decode(flatten))
-    filter.write(jData)
-    filter.disconnect()
-  }
-
-  return {}
-}
-
-const setJSONContentType = (e) => {
-  const responseHeaders = []
-  for (const i in e.responseHeaders) {
-    let { name, value } = e.responseHeaders[i]
-    if (name.toLowerCase() === 'content-type' && value.includes('application/cbor')) {
-      cborURLs[e.url] = {
-        decode: settings.decodeMethod('application/cbor'),
-        encode: settings.encodeMethod('application/cbor'),
-      }
-      value = 'application/json'
-    }
-    if (name.toLowerCase() === 'content-type' && value.includes('application/vnd.ipld.dag-cbor')) {
-      cborURLs[e.url] = {
-        decode: settings.decodeMethod('application/vnd.ipld.dag-cbor'),
-        encode: settings.encodeMethod('application/vnd.ipld.dag-cbor'),
-      }
-      value = 'application/json'
-    }
-    responseHeaders.push({ name, value })
-  }
-  return { responseHeaders }
-}
-
-const DECODE_METHOD = {
-    'auto': (contentType) => {
-      const methods = [DECODE_METHOD.cbor(contentType), DECODE_METHOD['dag-cbor'](contentType)]
-      if (contentType.toLowerCase() === 'application/vnd.ipld.dag-cbor') {
-          methods.reverse()
-      }
-      return (n) => {
-        try {
-          return  methods[0](n)
-        } catch (_) {
-          return methods[1](n)
-        }
-      }
-    },
-    'cbor': () => cborDecode,
-    'dag-cbor': () => dagcborDecode,
-}
-
-const ENCODE_METHOD = {
-    'auto': (contentType) => {
-      const methods = [ENCODE_METHOD.json(contentType), ENCODE_METHOD['dag-json'](contentType)]
-      return (n) => {
-        try {
-          return methods[1](n)
-        } catch (_) {
-          return methods[0](n)
-        }
-      }
-    },
-    'json': () => (n) => new TextEncoder().encode(JSON.stringify(n)),
-    'dag-json': () => dagjsonEncode,
-}
-
-const settings = {
-  decodeMethod: DECODE_METHOD.auto,
-  encodeMethod: ENCODE_METHOD.auto,
-}
-
-const updateSettingListener = (e) => {
-  const changedItems = Object.keys(e)
-  for (const item of changedItems) {
-    const value = e[item].newValue
-    console.log(`update setting ${item} to ${value}`)
-    switch (item) {
-      case 'decode-method':
-        settings.decodeMethod = DECODE_METHOD[value]
-        break
-      case 'encode-method':
-        settings.encodeMethod = ENCODE_METHOD[value]
-        break
-    }
+  try {
+    return type === DAG_CBOR ? decodeDagCbor(bytes) : decodeCbor(bytes)
+  } catch {
+    return type === DAG_CBOR ? decodeCbor(bytes) : decodeDagCbor(bytes)
   }
 }
 
-const loadSettings = async () => {
-  const getSetting = (s) => browser.storage.local.get(s).then(o => o[s])
-  settings.decodeMethod = DECODE_METHOD[await getSetting('decode-method')]
-  settings.encodeMethod = ENCODE_METHOD[await getSetting('encode-method')]
+function encodeJson(value) {
+  const json = JSON.stringify(value)
+  if (json === undefined) throw new Error('Value cannot be represented as JSON')
+  return encoder.encode(json)
 }
 
-browser.webRequest.onBeforeRequest.addListener(
-  listener, { urls: [target] }, ['blocking'],
-)
+function convert(bytes, type, settings) {
+  const value = decode(bytes, type, settings['decode-method'])
+  const method = settings['encode-method']
+  if (method === 'json') return encodeJson(value)
+  if (method === 'dag-json') return encodeDagJson(value)
+  try {
+    return encodeDagJson(value)
+  } catch {
+    return encodeJson(value)
+  }
+}
+
+function joinChunks(chunks, size) {
+  if (chunks.length === 1) return chunks[0]
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.length
+  }
+  return bytes
+}
+
+function viewResponse({ requestId, responseHeaders, statusCode, method }) {
+  if (method === 'HEAD' || statusCode !== 200 || !responseHeaders) return
+  const header = (name) => responseHeaders.find((h) => h.name.toLowerCase() === name)
+  const contentType = header('content-type')
+  const type = contentType?.value?.split(';', 1)[0].trim().toLowerCase()
+  if (type !== CBOR && type !== DAG_CBOR) return
+  if (/^\s*attachment\b/i.test(header('content-disposition')?.value)) return
+
+  const filter = browser.webRequest.filterResponseData(requestId)
+  const settings = browser.storage.local.get(['decode-method', 'encode-method']).catch(() => ({}))
+  const chunks = []
+  let size = 0
+  filter.ondata = ({ data }) => {
+    chunks.push(new Uint8Array(data))
+    size += data.byteLength
+  }
+  filter.onstop = async () => {
+    let output
+    try {
+      output = convert(joinChunks(chunks, size), type, await settings)
+    } catch (error) {
+      // Firefox has already received the JSON content type.
+      output = encodeJson({ error: 'Could not convert CBOR to JSON', message: error.message })
+    }
+    try {
+      filter.write(output)
+    } finally {
+      filter.close()
+    }
+  }
+
+  contentType.value = 'application/json'
+  return {
+    responseHeaders: responseHeaders.filter((h) => h.name.toLowerCase() !== 'content-length'),
+  }
+}
 
 browser.webRequest.onHeadersReceived.addListener(
-  setJSONContentType, { urls: [target] }, ['blocking', 'responseHeaders'],
+  viewResponse,
+  { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] },
+  ['blocking', 'responseHeaders'],
 )
-
-browser.storage.local.onChanged.addListener(updateSettingListener)
-
-loadSettings()

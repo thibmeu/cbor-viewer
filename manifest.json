@@ -3,18 +3,13 @@
   "name": "CBOR decoder",
   "version": "0.2.0",
 
-  "description": "Decode incoming CBOR request to make them human readable.",
+  "description": "View CBOR and DAG-CBOR documents as JSON.",
 
   "icons": {
     "48": "pen.svg"
   },
 
-  "permissions": [
-    "storage",
-    "webRequest",
-    "webRequestBlocking",
-    "<all_urls>"
-  ],
+  "permissions": ["storage", "webRequest", "webRequestBlocking", "http://*/*", "https://*/*"],
 
   "browser_action": {
     "default_icon": "pen.svg",
@@ -28,8 +23,7 @@
 
   "browser_specific_settings": {
     "gecko": {
-      "strict_min_version": "57.0a1"
+      "strict_min_version": "115.0"
     }
   }
 }
-
