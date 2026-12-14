@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { test, mock } from 'node:test'
 
 const addListener = mock.fn()
-const filterResponseData = mock.fn(() => ({ write: mock.fn(), close: mock.fn() }))
+const filterResponseData = mock.fn(() => ({
+  status: 'finishedtransferringdata',
+  write: mock.fn(),
+  close: mock.fn(),
+}))
 const get = mock.fn(async () => ({}))
 globalThis.browser = {
   webRequest: { onHeadersReceived: { addListener }, filterResponseData },
@@ -85,4 +89,64 @@ test('invalid and empty input return a JSON error and close the stream', async (
   for (const bytes of [[], [0xff], [0x82, 1]]) {
     assert.equal((await convert(bytes)).error, 'Could not convert CBOR to JSON')
   }
+})
+
+test('plain JSON and automatic fallback preserve large integers as decimal strings', async () => {
+  const max = [0x1b, ...Array(8).fill(0xff)]
+  assert.equal(await convert(max, { 'encode-method': 'json' }), '18446744073709551615')
+  // NaN forces the automatic encoder to fall back to plain JSON.
+  assert.deepEqual(await convert([0x82, ...max, 0xf9, 0x7e, 0]), ['18446744073709551615', null])
+})
+
+test('the size limit applies across chunks and closes the stream immediately', () => {
+  viewResponse(request('application/cbor'))
+  const filter = filterResponseData.mock.calls.at(-1).result
+  filter.ondata({ data: new ArrayBuffer(16 * 1024 * 1024) })
+  assert.equal(filter.close.mock.callCount(), 0)
+  filter.ondata({ data: new ArrayBuffer(1) })
+  assert.equal(filter.close.mock.callCount(), 1)
+  assert.equal(filter.write.mock.callCount(), 1)
+  const output = new TextDecoder().decode(filter.write.mock.calls[0].arguments[0])
+  assert.match(JSON.parse(output).error, /16 MiB/)
+})
+
+test('cancellation while waiting for settings skips writes and close', async () => {
+  const settings = Promise.withResolvers()
+  get.mock.mockImplementationOnce(() => settings.promise)
+  viewResponse(request('application/cbor'))
+  const filter = filterResponseData.mock.calls.at(-1).result
+  filter.ondata({ data: Uint8Array.of(1).buffer })
+  const pending = filter.onstop()
+  filter.status = 'failed'
+  filter.onerror()
+  settings.resolve({})
+  await pending
+  assert.equal(filter.write.mock.callCount(), 0)
+  assert.equal(filter.close.mock.callCount(), 0)
+})
+
+test('popup recovers from storage failures and restores the last saved choice', async () => {
+  const status = {}
+  const select = { id: 'decode-method', disabled: true, addEventListener: mock.fn() }
+  globalThis.document = { querySelector: () => status, querySelectorAll: () => [select] }
+  const fail = async () => {
+    throw new Error('Storage unavailable')
+  }
+  get.mock.mockImplementationOnce(fail)
+  const set = mock.fn(async () => {})
+  browser.storage.local.set = set
+  await import('./user_settings.js')
+  assert.equal(select.disabled, false)
+  assert.equal(select.value, 'auto')
+  assert.match(status.textContent, /load/)
+  const change = select.addEventListener.mock.calls[0].arguments[1]
+  select.value = 'cbor'
+  await change()
+  assert.deepEqual(set.mock.calls[0].arguments[0], { 'decode-method': 'cbor' })
+  set.mock.mockImplementationOnce(fail)
+  select.value = 'dag-cbor'
+  await change()
+  assert.equal(select.value, 'cbor')
+  assert.equal(select.disabled, false)
+  assert.match(status.textContent, /save/)
 })

@@ -4,7 +4,7 @@ Open a [CBOR](https://cbor.io/) or [DAG-CBOR](https://ipld.io/docs/codecs/known/
 
 The extension converts top-level HTTP and HTTPS documents with status 200 and media type `application/cbor` or `application/vnd.ipld.dag-cbor`. Fetches, embedded resources, and responses marked as attachments keep their original bytes.
 
-The toolbar popup lets you choose the decoder and encoder. Auto tries the decoder matching the media type first, then the other decoder. It prefers [DAG-JSON](https://ipld.io/docs/codecs/known/dag-json/) for output and falls back to plain JSON. Unsupported or malformed documents display a JSON error. Conversion buffers the whole document in memory.
+The toolbar popup lets you choose the decoder and encoder. Auto tries the decoder matching the media type first, then the other decoder. It prefers [DAG-JSON](https://ipld.io/docs/codecs/known/dag-json/) for output and falls back to plain JSON. Unsupported or malformed documents display a JSON error. The viewer buffers up to 16 MiB per document and displays a size error for larger responses. Plain JSON output preserves integers outside the safe JavaScript range as decimal strings.
 
 ## Development
 

@@ -4,6 +4,7 @@ import { encode as encodeDagJson } from '@ipld/dag-json'
 
 const CBOR = 'application/cbor'
 const DAG_CBOR = 'application/vnd.ipld.dag-cbor'
+const MAX_BYTES = 16 * 1024 * 1024
 const encoder = new TextEncoder()
 
 function decode(bytes, type, method) {
@@ -18,7 +19,9 @@ function decode(bytes, type, method) {
 }
 
 function encodeJson(value) {
-  const json = JSON.stringify(value)
+  const json = JSON.stringify(value, (_, item) =>
+    typeof item === 'bigint' ? item.toString() : item,
+  )
   if (json === undefined) throw new Error('Value cannot be represented as JSON')
   return encoder.encode(json)
 }
@@ -58,22 +61,43 @@ function viewResponse({ requestId, responseHeaders, statusCode, method }) {
   const settings = browser.storage.local.get(['decode-method', 'encode-method']).catch(() => ({}))
   const chunks = []
   let size = 0
-  filter.ondata = ({ data }) => {
-    chunks.push(new Uint8Array(data))
-    size += data.byteLength
-  }
-  filter.onstop = async () => {
-    let output
-    try {
-      output = convert(joinChunks(chunks, size), type, await settings)
-    } catch (error) {
-      // Firefox has already received the JSON content type.
-      output = encodeJson({ error: 'Could not convert CBOR to JSON', message: error.message })
-    }
+  function finish(output) {
     try {
       filter.write(output)
-    } finally {
+    } catch (error) {
+      console.warn('Could not write CBOR view', error)
+    }
+    try {
       filter.close()
+    } catch (error) {
+      console.warn('Could not close CBOR stream', error)
+    }
+  }
+
+  filter.onerror = () => {
+    chunks.length = 0
+  }
+  filter.ondata = ({ data }) => {
+    size += data.byteLength
+    if (size > MAX_BYTES) {
+      chunks.length = 0
+      filter.ondata = filter.onstop = null
+      finish(encodeJson({ error: 'CBOR document exceeds the 16 MiB viewer limit' }))
+      return
+    }
+    chunks.push(new Uint8Array(data))
+  }
+  filter.onstop = async () => {
+    const options = await settings
+    // Navigation may have been cancelled while storage was pending.
+    if (filter.status !== 'finishedtransferringdata') return
+    try {
+      const bytes = joinChunks(chunks, size)
+      chunks.length = 0
+      finish(convert(bytes, type, options))
+    } catch (error) {
+      // Firefox has already received the JSON content type.
+      finish(encodeJson({ error: 'Could not convert CBOR to JSON', message: error.message }))
     }
   }
 

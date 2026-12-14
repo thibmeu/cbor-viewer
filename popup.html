@@ -7,7 +7,7 @@
           <label for="decode-method">Decoding method</label>
         </td>
         <td>
-          <select name="decode-method" id="decode-method">
+          <select disabled name="decode-method" id="decode-method">
             <option value="auto" selected>Auto</option>
             <option value="cbor">CBOR</option>
             <option value="dag-cbor">DAG-CBOR</option>
@@ -19,7 +19,7 @@
           <label for="encode-method">Encoding method</label>
         </td>
         <td>
-          <select name="encode-method" id="encode-method">
+          <select disabled name="encode-method" id="encode-method">
             <option value="auto" selected>Auto</option>
             <option value="json">JSON</option>
             <option value="dag-json">DAG-JSON</option>
@@ -27,6 +27,7 @@
         </td>
       </tr>
     </table>
+    <div role="status"></div>
     <script src="user_settings.js"></script>
   </body>
 </html>
